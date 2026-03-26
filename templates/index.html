@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortRecon — Advanced Port Scanner</title>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:        #070b0f;
+      --bg2:       #0d1117;
+      --bg3:       #111820;
+      --border:    #1a2d1a;
+      --green:     #00ff41;
+      --green2:    #00c832;
+      --green-dim: #005512;
+      --cyan:      #00e5ff;
+      --red:       #ff3131;
+      --yellow:    #ffe600;
+      --muted:     #3a5c3a;
+      --text:      #c8e6c9;
+      --text-dim:  #4a7a4a;
+      --mono:      'Share Tech Mono', monospace;
+      --head:      'Rajdhani', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scanline overlay ── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,255,65,0.015) 2px,
+        rgba(0,255,65,0.015) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ── Matrix rain canvas ── */
+    #matrix-bg {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      opacity: 0.04;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .app-wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 20px 60px;
+    }
+
+    /* ── Header ── */
+    header {
+      border-bottom: 1px solid var(--green-dim);
+      padding-bottom: 18px;
+      margin-bottom: 32px;
+      display: flex;
+      align-items: flex-end;
+      gap: 20px;
+    }
+
+    .logo {
+      font-family: var(--head);
+      font-size: 2.6rem;
+      font-weight: 700;
+      color: var(--green);
+      text-shadow: 0 0 20px rgba(0,255,65,0.6), 0 0 60px rgba(0,255,65,0.2);
+      letter-spacing: 4px;
+      line-height: 1;
+    }
+
+    .logo span { color: var(--cyan); }
+
+    .tagline {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      background: var(--green);
+      border-radius: 50%;
+      box-shadow: 0 0 10px var(--green);
+      animation: pulse 2s infinite;
+      display: inline-block;
+      margin-right: 6px;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--bg2);
+      border: 1px solid var(--green-dim);
+      border-radius: 4px;
+      padding: 24px;
+      margin-bottom: 20px;
+      position: relative;
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--green), transparent);
+    }
+
+    .card-title {
+      font-family: var(--head);
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--green);
+      text-transform: uppercase;
+      letter-spacing: 3px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-title::before {
+      content: '▶';
+      font-size: 0.6rem;
+      color: var(--cyan);
+    }
+
+    /* ── Form grid ── */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group.full { grid-column: 1 / -1; }
+
+    label {
+      font-size: 0.68rem;
+      color: var(--text-dim);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    input, select {
+      background: var(--bg3);
+      border: 1px solid var(--green-dim);
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      padding: 10px 14px;
+      border-radius: 3px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      width: 100%;
+    }
+
+    input::placeholder { color: var(--text-dim); }
+
+    input:focus, select:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 12px rgba(0,255,65,0.15);
+    }
+
+    select option { background: var(--bg3); }
+
+    /* ── Toggle switches ── */
+    .toggles {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+
+    .toggle-item input[type=checkbox] { display: none; }
+
+    .toggle-switch {
+      width: 38px; height: 20px;
+      background: var(--bg3);
+      border: 1px solid var(--green-dim);
+      border-radius: 10px;
+      position: relative;
+      transition: background 0.2s;
+    }
+
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 3px; left: 3px;
+      width: 12px; height: 12px;
+      background: var(--text-dim);
+      border-radius: 50%;
+      transition: left 0.2s, background 0.2s;
+    }
+
+    .toggle-item input:checked ~ .toggle-switch {
+      background: var(--green-dim);
+      border-color: var(--green);
+    }
+
+    .toggle-item input:checked ~ .toggle-switch::after {
+      left: 21px;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    /* ── Scan button ── */
+    .scan-btn {
+      width: 100%;
+      padding: 14px;
+      background: transparent;
+      border: 1px solid var(--green);
+      color: var(--green);
+      font-family: var(--head);
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      cursor: pointer;
+      border-radius: 3px;
+      margin-top: 20px;
+      position: relative;
+      overflow: hidden;
+      transition: color 0.3s, box-shadow 0.3s;
+    }
+
+    .scan-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--green);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.3s;
+      z-index: -1;
+    }
+
+    .scan-btn:hover { color: var(--bg); box-shadow: 0 0 30px rgba(0,255,65,0.4); }
+    .scan-btn:hover::before { transform: scaleX(1); }
+    .scan-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .scan-btn:disabled::before { transform: scaleX(0); }
+
+    /* ── Progress ── */
+    #progress-section { display: none; }
+
+    .progress-bar-wrap {
+      background: var(--bg3);
+      border: 1px solid var(--green-dim);
+      border-radius: 2px;
+      height: 6px;
+      overflow: hidden;
+      margin-top: 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green2), var(--cyan));
+      width: 0%;
+      transition: width 0.3s;
+      box-shadow: 0 0 12px var(--green);
+    }
+
+    .progress-bar-fill.indeterminate {
+      animation: indeterminate 1.5s infinite;
+      width: 40%;
+    }
+
+    @keyframes indeterminate {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(350%); }
+    }
+
+    .progress-label {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      margin-top: 8px;
+      letter-spacing: 1px;
+    }
+
+    /* ── OS Info box ── */
+    #os-box { display: none; }
+
+    .os-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .os-item {
+      background: var(--bg3);
+      border: 1px solid var(--green-dim);
+      border-radius: 3px;
+      padding: 12px 16px;
+    }
+
+    .os-item .label {
+      font-size: 0.62rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      margin-bottom: 6px;
+    }
+
+    .os-item .value {
+      font-size: 0.95rem;
+      color: var(--cyan);
+      word-break: break-all;
+    }
+
+    .os-item .value.green { color: var(--green); }
+    .os-item .value.red { color: var(--red); }
+
+    /* ── Summary bar ── */
+    #summary-bar { display: none; }
+
+    .summary-stats {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat .num {
+      font-family: var(--head);
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: var(--green);
+      line-height: 1;
+      text-shadow: 0 0 12px rgba(0,255,65,0.4);
+    }
+
+    .stat .num.cyan { color: var(--cyan); }
+
+    .stat .lbl {
+      font-size: 0.62rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .stat-divider {
+      width: 1px;
+      height: 40px;
+      background: var(--green-dim);
+    }
+
+    .export-btns {
+      margin-left: auto;
+      display: flex;
+      gap: 10px;
+    }
+
+    .export-btn {
+      padding: 8px 16px;
+      border: 1px solid var(--green-dim);
+      background: transparent;
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      cursor: pointer;
+      border-radius: 3px;
+      letter-spacing: 1px;
+      transition: all 0.2s;
+    }
+
+    .export-btn:hover {
+      border-color: var(--green);
+      background: rgba(0,255,65,0.08);
+      box-shadow: 0 0 12px rgba(0,255,65,0.2);
+    }
+
+    /* ── Results table ── */
+    #results-section { display: none; }
+
+    .filter-bar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .filter-bar input {
+      flex: 1;
+      font-size: 0.8rem;
+      padding: 8px 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    thead th {
+      background: var(--bg3);
+      color: var(--green);
+      font-family: var(--head);
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--green-dim);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    thead th:hover { color: var(--cyan); }
+
+    tbody tr {
+      border-bottom: 1px solid rgba(26,45,26,0.5);
+      transition: background 0.15s;
+      animation: rowIn 0.3s ease both;
+    }
+
+    @keyframes rowIn {
+      from { opacity: 0; transform: translateX(-8px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    tbody tr:hover { background: rgba(0,255,65,0.04); }
+
+    td {
+      padding: 10px 14px;
+      vertical-align: top;
+      color: var(--text);
+    }
+
+    .port-num {
+      color: var(--cyan);
+      font-weight: bold;
+      font-size: 0.95rem;
+    }
+
+    .state-open {
+      color: var(--green);
+      font-size: 0.7rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .service-name {
+      color: var(--yellow);
+      font-size: 0.8rem;
+    }
+
+    .version-text {
+      color: var(--text-dim);
+      font-size: 0.75rem;
+    }
+
+    .banner-text {
+      color: var(--text-dim);
+      font-size: 0.7rem;
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ── Error ── */
+    #error-box {
+      display: none;
+      background: rgba(255,49,49,0.08);
+      border: 1px solid var(--red);
+      border-radius: 3px;
+      padding: 14px 18px;
+      color: var(--red);
+      font-size: 0.85rem;
+      margin-top: 14px;
+    }
+
+    /* ── Empty state ── */
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      color: var(--text-dim);
+      font-size: 0.8rem;
+      letter-spacing: 2px;
+    }
+
+    /* ── Footer ── */
+    footer {
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 0.65rem;
+      letter-spacing: 2px;
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid var(--green-dim);
+    }
+
+    @media (max-width: 640px) {
+      .form-grid { grid-template-columns: 1fr; }
+      .os-grid { grid-template-columns: 1fr 1fr; }
+      .summary-stats { flex-direction: column; }
+      .export-btns { margin-left: 0; }
+      .logo { font-size: 1.8rem; }
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="matrix-bg"></canvas>
+
+<div class="app-wrapper">
+
+  <!-- Header -->
+  <header>
+    <div>
+      <div class="logo">PORT<span>RECON</span></div>
+      <div class="tagline">Advanced Network Reconnaissance Tool</div>
+    </div>
+    <div style="margin-left:auto; font-size:0.75rem; color:var(--text-dim);">
+      <span class="status-dot"></span>SYSTEM ONLINE
+    </div>
+  </header>
+
+  <!-- Scan Configuration -->
+  <div class="card">
+    <div class="card-title">Scan Configuration</div>
+    <div class="form-grid">
+
+      <div class="form-group full">
+        <label>Target Host / IP Address</label>
+        <input type="text" id="host" placeholder="e.g. 192.168.1.1 or scanme.nmap.org" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="form-group">
+        <label>Port Range</label>
+        <select id="port-range">
+          <option value="common">Common Ports (~65 ports)</option>
+          <option value="1-1024">Well-Known Ports (1–1024)</option>
+          <option value="1-10000">Extended (1–10000)</option>
+          <option value="all">Full Scan (1–65535)</option>
+          <option value="custom">Custom Range...</option>
+        </select>
+      </div>
+
+      <div class="form-group" id="custom-port-group" style="display:none;">
+        <label>Custom Ports</label>
+        <input type="text" id="custom-ports" placeholder="e.g. 80,443,8080 or 1-500" />
+      </div>
+
+      <div class="form-group">
+        <label>Thread Count</label>
+        <select id="threads">
+          <option value="50">50 — Slow / Stealthy</option>
+          <option value="100" selected>100 — Normal</option>
+          <option value="200">200 — Fast</option>
+          <option value="500">500 — Aggressive</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Timeout (seconds)</label>
+        <select id="timeout">
+          <option value="0.5">0.5s — Fast networks</option>
+          <option value="1" selected>1.0s — Standard</option>
+          <option value="2">2.0s — Slow networks</option>
+          <option value="3">3.0s — Very slow</option>
+        </select>
+      </div>
+
+      <div class="form-group full">
+        <label>Features</label>
+        <div class="toggles">
+          <label class="toggle-item">
+            <input type="checkbox" id="svc-detect" checked />
+            <div class="toggle-switch"></div>
+            Service Detection
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="os-fp" checked />
+            <div class="toggle-switch"></div>
+            OS Fingerprinting
+          </label>
+        </div>
+      </div>
+
+    </div>
+
+    <button class="scan-btn" id="scan-btn" onclick="startScan()">
+      ▶ INITIATE SCAN
+    </button>
+
+    <div id="error-box"></div>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progress-section">
+    <div class="card-title">Scan Progress</div>
+    <div id="progress-label" class="progress-label">Initializing...</div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill indeterminate" id="progress-bar"></div>
+    </div>
+  </div>
+
+  <!-- OS Fingerprint Result -->
+  <div class="card" id="os-box">
+    <div class="card-title">Host & OS Fingerprint</div>
+    <div class="os-grid">
+      <div class="os-item">
+        <div class="label">Hostname</div>
+        <div class="value green" id="r-host">—</div>
+      </div>
+      <div class="os-item">
+        <div class="label">IP Address</div>
+        <div class="value green" id="r-ip">—</div>
+      </div>
+      <div class="os-item">
+        <div class="label">Host Status</div>
+        <div class="value" id="r-alive">—</div>
+      </div>
+      <div class="os-item">
+        <div class="label">TTL Value</div>
+        <div class="value cyan" id="r-ttl">—</div>
+      </div>
+      <div class="os-item">
+        <div class="label">OS Guess</div>
+        <div class="value cyan" id="r-os">—</div>
+      </div>
+      <div class="os-item">
+        <div class="label">Scan Duration</div>
+        <div class="value" id="r-time">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summary & Export -->
+  <div class="card" id="summary-bar">
+    <div class="summary-stats">
+      <div class="stat">
+        <div class="num" id="s-open">0</div>
+        <div class="lbl">Open Ports</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat">
+        <div class="num cyan" id="s-total">0</div>
+        <div class="lbl">Ports Scanned</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat">
+        <div class="num" id="s-time">0s</div>
+        <div class="lbl">Elapsed Time</div>
+      </div>
+      <div class="export-btns">
+        <button class="export-btn" onclick="exportData('csv')">⬇ Export CSV</button>
+        <button class="export-btn" onclick="exportData('json')">⬇ Export JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Results Table -->
+  <div class="card" id="results-section">
+    <div class="card-title">Open Ports</div>
+    <div class="filter-bar">
+      <input type="text" id="filter-input" placeholder="Filter by port, service, or banner..." oninput="filterTable()" />
+    </div>
+    <table id="results-table">
+      <thead>
+        <tr>
+          <th onclick="sortTable(0)">Port ⇅</th>
+          <th onclick="sortTable(1)">State</th>
+          <th onclick="sortTable(2)">Service ⇅</th>
+          <th onclick="sortTable(3)">Version</th>
+          <th>Banner</th>
+        </tr>
+      </thead>
+      <tbody id="results-body">
+      </tbody>
+    </table>
+    <div id="empty-state" class="empty-state" style="display:none;">
+      [ NO OPEN PORTS FOUND ]
+    </div>
+  </div>
+
+  <footer>
+    PORTRECON v1.0 &nbsp;|&nbsp; FOR ETHICAL USE ONLY &nbsp;|&nbsp; ALWAYS GET PROPER AUTHORIZATION BEFORE SCANNING
+  </footer>
+</div>
+
+<script>
+  /* ── Matrix Rain ── */
+  (function(){
+    const canvas = document.getElementById('matrix-bg');
+    const ctx = canvas.getContext('2d');
+    let w, h, cols, drops;
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*()<>[]{}|';
+
+    function init() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      cols = Math.floor(w / 16);
+      drops = Array(cols).fill(1);
+    }
+
+    function draw() {
+      ctx.fillStyle = 'rgba(7,11,15,0.05)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#00ff41';
+      ctx.font = '13px Share Tech Mono';
+      drops.forEach((y, i) => {
+        const c = chars[Math.floor(Math.random() * chars.length)];
+        ctx.fillText(c, i * 16, y * 16);
+        if (y * 16 > h && Math.random() > 0.975) drops[i] = 0;
+        drops[i]++;
+      });
+    }
+
+    init();
+    setInterval(draw, 60);
+    window.addEventListener('resize', init);
+  })();
+
+  /* ── Port range toggle ── */
+  document.getElementById('port-range').addEventListener('change', function() {
+    const cg = document.getElementById('custom-port-group');
+    cg.style.display = this.value === 'custom' ? 'flex' : 'none';
+  });
+
+  /* ── Scan data store ── */
+  let scanResults = null;
+
+  /* ── Start Scan ── */
+  async function startScan() {
+    const host = document.getElementById('host').value.trim();
+    if (!host) { showError('Please enter a target host.'); return; }
+
+    const prSel = document.getElementById('port-range').value;
+    let portRange = prSel === 'custom'
+      ? document.getElementById('custom-ports').value.trim()
+      : prSel;
+
+    if (!portRange) { showError('Please enter a custom port range.'); return; }
+
+    hideError();
+    setScanning(true);
+    showSection('progress-section');
+    hideSection('os-box');
+    hideSection('summary-bar');
+    hideSection('results-section');
+
+    document.getElementById('progress-label').textContent = `Scanning ${host} — Please wait...`;
+
+    try {
+      const res = await fetch('/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host,
+          port_range: portRange,
+          threads: document.getElementById('threads').value,
+          timeout: document.getElementById('timeout').value,
+          service_detection: document.getElementById('svc-detect').checked,
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok || data.error) { showError(data.error || 'Scan failed.'); setScanning(false); return; }
+
+      scanResults = data;
+      renderResults(data);
+
+    } catch(e) {
+      showError('Connection error: ' + e.message);
+    }
+
+    setScanning(false);
+    hideSection('progress-section');
+  }
+
+  function renderResults(data) {
+    // OS Box
+    const osEnabled = document.getElementById('os-fp').checked;
+    if (osEnabled) {
+      document.getElementById('r-host').textContent = data.host;
+      document.getElementById('r-ip').textContent = data.ip;
+      const alive = data.os_info.alive;
+      const aliveEl = document.getElementById('r-alive');
+      aliveEl.textContent = alive ? 'ONLINE' : 'OFFLINE / FILTERED';
+      aliveEl.className = 'value ' + (alive ? 'green' : 'red');
+      document.getElementById('r-ttl').textContent = data.os_info.ttl ?? 'N/A';
+      document.getElementById('r-os').textContent = data.os_info.os_guess || '—';
+      document.getElementById('r-time').textContent = data.scan_time + 's';
+      showSection('os-box');
+    }
+
+    // Summary
+    document.getElementById('s-open').textContent = data.open_count;
+    document.getElementById('s-total').textContent = data.total_ports;
+    document.getElementById('s-time').textContent = data.scan_time + 's';
+    showSection('summary-bar');
+
+    // Table
+    const tbody = document.getElementById('results-body');
+    tbody.innerHTML = '';
+
+    if (data.open_ports.length === 0) {
+      document.getElementById('empty-state').style.display = 'block';
+    } else {
+      document.getElementById('empty-state').style.display = 'none';
+      data.open_ports.forEach((p, i) => {
+        const tr = document.createElement('tr');
+        tr.style.animationDelay = (i * 0.04) + 's';
+        tr.innerHTML = `
+          <td><span class="port-num">${p.port}</span></td>
+          <td><span class="state-open">● open</span></td>
+          <td><span class="service-name">${escHtml(p.service)}</span></td>
+          <td><span class="version-text">${escHtml(p.version || '—')}</span></td>
+          <td><span class="banner-text" title="${escHtml(p.banner)}">${escHtml(p.banner || '—')}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    showSection('results-section');
+  }
+
+  /* ── Export ── */
+  async function exportData(fmt) {
+    if (!scanResults) return;
+    const res = await fetch(`/export/${fmt}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(scanResults)
+    });
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const fname = cd.match(/filename=([^\s;]+)/)?.[1] || `scan.${fmt}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fname; a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  /* ── Filter ── */
+  function filterTable() {
+    const q = document.getElementById('filter-input').value.toLowerCase();
+    document.querySelectorAll('#results-body tr').forEach(tr => {
+      tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  }
+
+  /* ── Sort ── */
+  let sortDir = {};
+  function sortTable(col) {
+    sortDir[col] = !sortDir[col];
+    const tbody = document.getElementById('results-body');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((a, b) => {
+      const av = a.cells[col].textContent.trim();
+      const bv = b.cells[col].textContent.trim();
+      const an = parseFloat(av), bn = parseFloat(bv);
+      if (!isNaN(an) && !isNaN(bn)) return sortDir[col] ? an - bn : bn - an;
+      return sortDir[col] ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+    rows.forEach(r => tbody.appendChild(r));
+  }
+
+  /* ── Helpers ── */
+  function showSection(id) { document.getElementById(id).style.display = 'block'; }
+  function hideSection(id) { document.getElementById(id).style.display = 'none'; }
+  function showError(msg) {
+    const el = document.getElementById('error-box');
+    el.textContent = '⚠ ' + msg;
+    el.style.display = 'block';
+  }
+  function hideError() { document.getElementById('error-box').style.display = 'none'; }
+  function setScanning(v) {
+    document.getElementById('scan-btn').disabled = v;
+    document.getElementById('scan-btn').textContent = v ? '⏳ SCANNING...' : '▶ INITIATE SCAN';
+  }
+  function escHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  /* ── Enter key ── */
+  document.getElementById('host').addEventListener('keydown', e => {
+    if (e.key === 'Enter') startScan();
+  });
+</script>
+</body>
+</html>
